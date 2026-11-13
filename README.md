@@ -361,7 +361,7 @@ set_tz <POSIX TZ string>
 set_tz clear
 ```
 
-`set_ttl` overrides the TTL field in forwarded packets, which can help with tethering restrictions. `set_tz` accepts a POSIX timezone string (e.g. `CET-1CEST,M3.5.0,M10.5.0/3`).
+`set_ttl` overrides the TTL field of IPv4 packets on the uplink in both directions: upstream packets just before they are sent, downstream packets before they are forwarded to clients (values >= 2 only). This can help with tethering restrictions, including upstream networks that send packets with TTL=1. `set_tz` accepts a POSIX timezone string (e.g. `CET-1CEST,M3.5.0,M10.5.0/3`).
 
 ---
 
@@ -645,7 +645,7 @@ Connect via serial at 115200 bps, or via the remote console.
 | `set_eth_dhcps <on\|off>` | Enable or disable DHCP server (requires reboot) |
 | `set_eth_dhcpc <on\|off>` | Ethernet uplink mode: get IP via DHCP from upstream router; forces DHCP server off, Ethernet becomes default route (requires reboot) |
 | `set_hostname <name>` | Set DHCP hostname |
-| `set_ttl <value>` | Override TTL in forwarded packets |
+| `set_ttl <value>` | Override TTL of IPv4 packets to/from upstream |
 | `ping <host>` | Send ICMP echo requests |
 | `wol <mac> [-i <ip>] [-p <port>] [-I eth\|sta]` | Send Wake-on-LAN magic packet (default: ETH downlink) |
 

@@ -37,7 +37,8 @@ extern uint8_t led_toggle;
 // Addressable LED strip GPIO (-1 = disabled/none)
 extern int led_strip_gpio;
 
-// TTL override for STA upstream (0 = disabled/no change, 1-255 = fixed TTL)
+// TTL override for STA upstream and downstream (0 = disabled/no change, 1-255 = fixed TTL;
+// downstream rewrite only for values >= 2)
 extern uint8_t sta_ttl_override;
 
 // MSS clamp for downlink interface (0 = disabled, otherwise max MSS in bytes)
