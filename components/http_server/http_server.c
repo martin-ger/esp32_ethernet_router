@@ -387,12 +387,14 @@ static char *nvs_export_to_json_robust(void)
          *   vpn_privkey  — WireGuard private key
          *   vpn_psk      — WireGuard pre-shared key
          *   web_password — salt:hash of the web UI password (offline-grindable)
-         *   mqtt_pass    — MQTT broker credential */
+         *   mqtt_pass    — MQTT broker credential
+         *   rc_hostkey   — SSH host private key of the remote console */
         if (strcmp(info.key, "passwd")       == 0 ||
             strcmp(info.key, "vpn_privkey")  == 0 ||
             strcmp(info.key, "vpn_psk")      == 0 ||
             strcmp(info.key, "web_password") == 0 ||
-            strcmp(info.key, "mqtt_pass")    == 0) {
+            strcmp(info.key, "mqtt_pass")    == 0 ||
+            strcmp(info.key, "rc_hostkey")   == 0) {
             err = nvs_entry_next(&it);
             continue;
         }
@@ -920,7 +922,19 @@ static esp_err_t index_get_handler(httpd_req_t *req)
             /* Handle login */
             else if (httpd_query_key_value(buf, "login_password", param, sizeof(param)) == ESP_OK) {
                 preprocess_string(param);
-                if (password_protection_enabled && verify_web_password(param)) {
+                /* Shared backoff with SSH: while it runs, no password is
+                 * checked. Refusing instead of sleeping keeps the (single)
+                 * httpd task responsive for everyone else. */
+                uint32_t wait_ms = password_protection_enabled ? router_login_wait_ms() : 0;
+                if (wait_ms > 0) {
+                    char ip[16];
+                    ESP_LOGW(TAG, "Web UI login from %s refused: backoff %lu ms",
+                             get_client_ip(req, ip, sizeof(ip)), (unsigned long)wait_ms);
+                    snprintf(login_message, sizeof(login_message),
+                             "ERROR: Too many failed logins. Try again in %lu s.",
+                             (unsigned long)((wait_ms + 999) / 1000));
+                } else if (password_protection_enabled && verify_web_password(param)) {
+                    router_login_result(true);
                     create_session(req);
                     { char _ip[16]; ESP_LOGI(TAG, "Web UI login successful from %s", get_client_ip(req, _ip, sizeof(_ip))); }
                     free(buf);
@@ -931,7 +945,9 @@ static esp_err_t index_get_handler(httpd_req_t *req)
                     return ESP_OK;
                 } else {
                     char ip[16];
-                    ESP_LOGW(TAG, "Web UI login failed: incorrect password from %s", get_client_ip(req, ip, sizeof(ip)));
+                    uint32_t next_ms = password_protection_enabled ? router_login_result(false) : 0;
+                    ESP_LOGW(TAG, "Web UI login failed: incorrect password from %s (next check in %lu ms)",
+                             get_client_ip(req, ip, sizeof(ip)), (unsigned long)next_ms);
                     strcpy(login_message, "ERROR: Incorrect password.");
                 }
             }
@@ -1630,12 +1646,14 @@ static esp_err_t config_get_handler(httpd_req_t *req)
     SEND_CHUNK(req, section, HTTPD_RESP_USE_STRLEN);
 
     /* Chunk 7: Remote Console */
+    char rc_fp[64];
+    remote_console_get_hostkey_fingerprint(rc_fp, sizeof(rc_fp));
     snprintf(section, sizeof(section), CONFIG_CHUNK_RC,
         rc_enabled_checked, rc_disabled_checked,
         rc_status_color, rc_status_text, rc_kick_section,
         rc_config.port,
         rc_ap_chk, rc_sta_chk, rc_vpn_chk,
-        (unsigned long)rc_config.idle_timeout_sec);
+        (unsigned long)rc_config.idle_timeout_sec, rc_fp);
     SEND_CHUNK(req, section, HTTPD_RESP_USE_STRLEN);
 
     /* Chunk 8: Device management heading */

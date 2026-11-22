@@ -278,19 +278,22 @@ typedef struct {
 - CLI commands via `cmd_router.c`
 
 ### Remote Console Component
-The `components/remote_console/` directory provides network-accessible CLI via TCP.
+The `components/remote_console/` directory provides network-accessible CLI over SSH (own minimal SSH-2 server built on mbedTLS; ported from the sibling `esp32_nat_router`).
 
 **Structure:**
 ```
 components/remote_console/
 ├── CMakeLists.txt           # Build config with linker wrapping for printf capture
 ├── include/remote_console.h # Public API
-└── remote_console.c         # TCP server, authentication, session management
+├── remote_console.c         # Session task, SSH auth/channels, command execution, output capture
+└── ssh_transport.c/.h       # SSH-2 transport: curve25519-sha256 kex, ecdsa-sha2-nistp256 host key, aes-gcm, strict kex
 ```
 
 **Features:**
-- TCP server on port 2323 (configurable)
-- Password authentication (reuses `web_password` from NVS)
+- SSH server on port 22 (configurable); `shell` and `exec` channels, generic version banner `SSH-2.0-SSH`
+- Password authentication against the router password (`web_password`); refused while none is set
+- Failed logins share one backoff with the web UI login: `router_login_wait_ms()` / `router_login_result()` in `cmd_router.c` (1 s, doubling every 3 failures, max 30 s; reset on success or after 15 quiet min)
+- Host key generated on first start, stored in NVS `rc_hostkey` (treated as secret: hidden in logs, excluded from config export); fingerprint via `remote_console_get_hostkey_fingerprint()`
 - Single concurrent session with idle timeout
 - Output capture via linker wrapping (`--wrap=printf`, `--wrap=puts`, etc.)
 - Disabled by default for security
@@ -310,7 +313,8 @@ Uses linker `--wrap` to intercept output functions:
 
 **NVS keys:**
 - `rc_enabled` (u8) - Service enabled flag
-- `rc_port` (u16) - TCP port (default 2323)
+- `rc_port` (u16) - SSH port (default 22)
+- `rc_hostkey` (blob) - SSH host private key
 - `rc_bind` (u8) - Interface binding (0=both, 1=ETH, 2=STA)
 - `rc_timeout` (u32) - Idle timeout in seconds
 
@@ -319,8 +323,8 @@ Uses linker `--wrap` to intercept output functions:
 remote_console status         # Show status
 remote_console enable         # Enable service
 remote_console disable        # Disable service
-remote_console port <port>    # Set TCP port
-remote_console bind <eth|sta|both>
+remote_console port <port>    # Set SSH port
+remote_console bind <eth,sta,vpn>
 remote_console timeout <sec>  # Set idle timeout
 remote_console kick           # Disconnect session
 ```

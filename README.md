@@ -43,7 +43,7 @@ All settings are managed through a browser-based web interface or via the serial
 - Stateless packet firewall with four directional ACL lists, 16 rules each
 - Packet capture to Wireshark over TCP (PCAP streaming, ACL-triggered or promiscuous)
 - WireGuard VPN client with kill switch and split-tunnel / route-all modes
-- Remote console — password-protected TCP CLI on a configurable port
+- Remote console — CLI over SSH (encrypted, password-protected, per-interface binding)
 - Syslog forwarding — ship ESP log output to a remote syslog server via UDP
 - NetFlow v5 exporter — export per-client flow records to any NetFlow collector (ntopng, nfdump, Grafana)
 - OTA firmware update through the web interface
@@ -491,7 +491,7 @@ VPN status (connected / disconnected) is shown on the index page when a tunnel i
 
 ## Remote Console
 
-A TCP server provides a password-authenticated CLI session accessible over the network. It reuses the web interface password. Output from CLI commands is captured and forwarded to the remote session.
+A minimal built-in SSH server (curve25519-sha256 key exchange, ecdsa-sha2-nistp256 host key, AES-GCM) provides a CLI session accessible over the network. Login is by password, checked against the router (web interface) password; while no password is set, logins are refused. Output from CLI commands is captured and forwarded to the remote session.
 
 ```
 remote_console enable
@@ -503,11 +503,14 @@ remote_console kick
 remote_console status
 ```
 
-Default port is 2323. Connect with any TCP client:
+Default port is 22. Connect with any SSH client, interactively or one command per connection (the user name is ignored):
 
 ```
-nc 192.168.4.1 2323
+ssh admin@192.168.4.1
+ssh admin@192.168.4.1 show status
 ```
+
+The host key is generated on first start and stored in NVS (it is not included in config exports). Its fingerprint is shown by `remote_console status` and on the `/config` page, so you can verify it on the first connection. Failed logins are throttled (1 s, doubling every 3 failures, up to 30 s) by a backoff shared with the web UI login.
 
 The service is disabled by default. A web password must be set before enabling it. Idle sessions are disconnected after the configured timeout (default 300 seconds; 0 disables the timeout). Only one session is active at a time.
 
